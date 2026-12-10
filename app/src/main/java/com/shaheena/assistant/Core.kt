@@ -35,7 +35,18 @@ If unsure what he wants, ask one short question with type none."""
             var r: Reply
             try {
                 val k = key(app)
-                r = if (k.isNotEmpty()) gemini(k, text) else local(text)
+                r = try {
+                    if (k.isNotEmpty()) gemini(k, text) else throw Exception("no gemini key")
+                } catch (g: Exception) {
+                    val ok = okey(app)
+                    if (ok.isEmpty()) throw g
+                    Diag.log("Gemini नहीं चला (" + (g.message ?: "").take(60) + "), OpenRouter आज़मा रही हूँ")
+                    try {
+                        openrouter(ok, text)
+                    } catch (o: Exception) {
+                        throw g
+                    }
+                }
             } catch (e: Exception) {
                 Diag.log("⚠ " + e.javaClass.simpleName + ": " + (e.message ?: "").take(200))
                 val l = local(text)
@@ -85,6 +96,45 @@ If unsure what he wants, ask one short question with type none."""
                 val t = JSONObject(s).getJSONArray("candidates").getJSONObject(0)
                     .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
                 val j = JSONObject(t.trim().removePrefix("```json").removeSuffix("```").trim())
+                return Reply(j.optString("say"), j.optString("type", "none"), j.optString("a"), j.optString("b"))
+            } catch (e: Exception) {
+                if (first == null) first = e
+            }
+        }
+        throw first ?: Exception("fail")
+    }
+
+    private fun okey(ctx: Context): String = try {
+        ctx.assets.open("o.txt").bufferedReader().readText().trim()
+    } catch (e: Exception) {
+        ""
+    }
+
+    private fun openrouter(k: String, text: String): Reply {
+        val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", SYS))
+        synchronized(history) {
+            for (p in history) msgs.put(JSONObject().put("role", if (p.first == "model") "assistant" else "user").put("content", p.second))
+        }
+        msgs.put(JSONObject().put("role", "user").put("content", text))
+        var first: Exception? = null
+        for (m in listOf("nvidia/nemotron-3.5-lightning:free", "google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free", "nvidia/nemotron-3-ultra-550b-a55b:free")) {
+            try {
+                val body = JSONObject().put("model", m).put("messages", msgs)
+                val c = URL("https://openrouter.ai/api/v1/chat/completions").openConnection() as HttpURLConnection
+                c.requestMethod = "POST"
+                c.connectTimeout = 15000
+                c.readTimeout = 60000
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json")
+                c.setRequestProperty("Authorization", "Bearer " + k)
+                c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val code = c.responseCode
+                val s = (if (code in 200..299) c.inputStream else c.errorStream).bufferedReader().readText()
+                if (code !in 200..299) throw Exception("OpenRouter " + code)
+                val t = JSONObject(s).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+                val a = t.indexOf('{')
+                val b = t.lastIndexOf('}')
+                val j = JSONObject(t.substring(a, b + 1))
                 return Reply(j.optString("say"), j.optString("type", "none"), j.optString("a"), j.optString("b"))
             } catch (e: Exception) {
                 if (first == null) first = e
