@@ -49,6 +49,7 @@ class ListenService : Service() {
         ServiceCompat.startForeground(this, 1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         speaker = Speaker(this)
         h.postDelayed({ startListening() }, 1500)
+        Diag.log("● सुनना शुरू")
     }
 
     private fun speechIntent(): Intent {
@@ -67,8 +68,16 @@ class ListenService : Service() {
 
     private fun startListening() {
         if (stopped || busy) return
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { stopSelf(); return }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { stopSelf(); return }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Diag.log("⚠ माइक की इजाज़त नहीं है")
+            stopSelf()
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            Diag.log("⚠ इस फ़ोन में आवाज़ पहचानने वाली सुविधा (Google) नहीं मिली, इसलिए \"शहीना\" सुनना बंद। ऊपर वाला बोलकर पूछें बटन आज़माएँ")
+            stopSelf()
+            return
+        }
         try { rec?.destroy() } catch (e: Exception) {}
         val r = SpeechRecognizer.createSpeechRecognizer(this)
         rec = r
@@ -81,6 +90,7 @@ class ListenService : Service() {
             override fun onEvent(eventType: Int, params: Bundle?) {}
             override fun onPartialResults(partialResults: Bundle?) {}
             override fun onError(error: Int) {
+                if (error != 7 && error != 6) Diag.log("सुनने में त्रुटि " + error)
                 cmdMode = false
                 restartSoon(if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 2000 else 500)
             }
@@ -94,6 +104,7 @@ class ListenService : Service() {
 
     private fun handle(list: List<String>) {
         val text = list.firstOrNull() ?: ""
+        if (text.isNotBlank()) Diag.log("सुना: " + text)
         if (cmdMode) {
             cmdMode = false
             if (text.isBlank()) { restartSoon(300); return }
