@@ -1,0 +1,93 @@
+package com.shaheena.assistant
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+class Reply(val say: String, val type: String, val a: String, val b: String)
+
+object Core {
+    private val history = ArrayList<Pair<String, String>>()
+    private val main = Handler(Looper.getMainLooper())
+
+    private const val SYS = """You are Shaheena, a sweet, soft-spoken, caring female voice assistant living on the user's Android phone. The user is Shamsheer; he speaks Hindi/Urdu/Hinglish. Reply in the same language he used, but ALWAYS write Hindi/Urdu words in Devanagari script so the phone's voice can read them well. Be warm, gentle and affectionate like a close, caring friend, respectful, never rude. Keep replies short: one or two sentences, because they are spoken aloud. Never claim you did something you cannot do. If the user asks for something risky or irreversible (payments, deleting, sending money) ask for confirmation first and use type none.
+Reply ONLY with a JSON object: {"say": "<what you speak>", "type": "<action>", "a": "<arg1>", "b": "<arg2>"}.
+Actions (type): none (just talk); open_app (a = app name in English as shown on phone, e.g. WhatsApp, YouTube, Camera, Chrome, Settings); youtube (a = search text); maps (a = place to search); call (a = contact name or phone number); whatsapp (a = contact name or phone number, b = message text to send); sms (a = contact name or number, b = text); settings (a = one of wifi, bluetooth, display, sound, battery, location, apps, accessibility, airplane, data, main); web (a = search text); back; home; click (a = visible text of the button to tap on the current screen).
+If unsure what he wants, ask one short question with type none."""
+
+    fun key(ctx: Context): String = ctx.getSharedPreferences("sh", 0).getString("gkey", "")?.trim() ?: ""
+
+    fun process(ctx: Context, text: String, cb: (Reply) -> Unit) {
+        val app = ctx.applicationContext
+        Thread {
+            var r: Reply
+            try {
+                val k = key(app)
+                r = if (k.isNotEmpty()) gemini(k, text) else local(text)
+            } catch (e: Exception) {
+                val l = local(text)
+                r = if (l.type != "none") l else Reply("माफ़ करना, अभी इंटरनेट या Gemini key में कुछ गड़बड़ है।", "none", "", "")
+            }
+            synchronized(history) {
+                history.add(Pair("user", text))
+                history.add(Pair("model", r.say))
+                while (history.size > 12) history.removeAt(0)
+            }
+            main.post { cb(r) }
+        }.start()
+    }
+
+    private fun part(t: String): JSONArray = JSONArray().put(JSONObject().put("text", t))
+
+    private fun gemini(k: String, text: String): Reply {
+        val contents = JSONArray()
+        synchronized(history) {
+            for (p in history) contents.put(JSONObject().put("role", p.first).put("parts", part(p.second)))
+        }
+        contents.put(JSONObject().put("role", "user").put("parts", part(text)))
+        val body = JSONObject()
+            .put("systemInstruction", JSONObject().put("parts", part(SYS)))
+            .put("contents", contents)
+            .put("generationConfig", JSONObject().put("responseMimeType", "application/json").put("temperature", 0.8))
+        var last: Exception? = null
+        for (m in listOf("gemini-flash-latest", "gemini-2.5-flash")) {
+            try {
+                val c = URL("https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent").openConnection() as HttpURLConnection
+                c.requestMethod = "POST"
+                c.connectTimeout = 15000
+                c.readTimeout = 40000
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json")
+                c.setRequestProperty("x-goog-api-key", k)
+                c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val code = c.responseCode
+                val s = (if (code in 200..299) c.inputStream else c.errorStream).bufferedReader().readText()
+                if (code !in 200..299) throw Exception("Gemini " + code)
+                val t = JSONObject(s).getJSONArray("candidates").getJSONObject(0)
+                    .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+                val j = JSONObject(t.trim().removePrefix("```json").removeSuffix("```").trim())
+                return Reply(j.optString("say"), j.optString("type", "none"), j.optString("a"), j.optString("b"))
+            } catch (e: Exception) {
+                last = e
+            }
+        }
+        throw last ?: Exception("fail")
+    }
+
+    fun local(t0: String): Reply {
+        val t = t0.lowercase()
+        return when {
+            t.contains("youtube") || t.contains("यूट्यूब") -> Reply("ठीक है, यूट्यूब खोलती हूँ।", "youtube",
+                t.replace(Regex("youtube|यूट्यूब|खोलो|चलाओ|पर|search|सर्च"), "").trim(), "")
+            t.contains("kholo") || t.contains("खोल") || t.contains("open") -> Reply("ठीक है, खोलती हूँ।", "open_app",
+                t.replace(Regex("kholo|खोलो|खोल|open|ऐप|app|को|जी"), "").trim(), "")
+            t.contains("call") || t.contains("कॉल") -> Reply("ठीक है, कॉल लगाती हूँ।", "call",
+                t.replace(Regex("call|कॉल|करो|लगाओ|को"), "").trim(), "")
+            else -> Reply("अभी Gemini key नहीं डाली है, इसलिए मैं सिर्फ़ ऐप खोलना जैसे आसान काम कर सकती हूँ। ऐप में key डाल दीजिए।", "none", "", "")
+        }
+    }
+}
