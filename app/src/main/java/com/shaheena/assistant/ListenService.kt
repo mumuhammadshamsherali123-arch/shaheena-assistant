@@ -139,6 +139,7 @@ class ListenService : Service() {
         Core.process(this, text) { r ->
             val extra = Actions.execute(this, r)
             val say = if (extra != null) r.say + " " + extra else r.say
+            Diag.log("शहीना: " + say)
             speaker?.say(say) {
                 busy = false
                 restartSoon(300)
