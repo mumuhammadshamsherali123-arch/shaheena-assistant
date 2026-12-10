@@ -13,6 +13,11 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
@@ -29,6 +34,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var toggle: Button
     private lateinit var log: TextView
     private lateinit var scroll: ScrollView
+    private lateinit var dg: TextView
+    private val ph = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            synchronized(Diag.lines) { dg.text = Diag.lines.takeLast(8).joinToString("\n") }
+            ph.postDelayed(this, 1000)
+        }
+    }
+    private val mic = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val t = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (t != null) ask(t)
+    }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -112,7 +129,36 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        root.addView(label("3. बात करके देखिए"))
+        root.addView(label("3. आवाज़ और सुनना जाँचें"))
+        root.addView(btn("🎤 बोलकर पूछें (एक बार)", "#2E7D5B") {
+            val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+            i.putExtra(RecognizerIntent.EXTRA_PROMPT, "बोलिए...")
+            try {
+                mic.launch(i)
+            } catch (e: Exception) {
+                Diag.log("⚠ इस फ़ोन में आवाज़ से लिखने की सुविधा नहीं मिली")
+            }
+        })
+        root.addView(btn("🔊 आवाज़ जाँचें", "#2E7D5B") { speaker.say("नमस्ते, मैं शहीना हूँ। आपकी क्या मदद करूँ?") })
+        root.addView(btn("हिंदी आवाज़ डाउनलोड", "#6B4A9A") {
+            try {
+                startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA))
+            } catch (e: Exception) {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
+        })
+        root.addView(btn("आवाज़ (TTS) की सेटिंग", "#6B4A9A") {
+            try {
+                startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+            } catch (e: Exception) {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
+        })
+        dg = label("स्थिति: ...", 13f, "#F2C94C")
+        root.addView(dg)
+        root.addView(label("4. बात करके देखिए"))
         log = label("कहिए: \"शहीना, यूट्यूब पर अरिजीत सिंह चलाओ\"", 14f, "#CFC3E0")
         root.addView(log)
         val box = EditText(this)
@@ -136,6 +182,16 @@ class MainActivity : AppCompatActivity() {
         }
         box.setOnEditorActionListener { _, _, _ -> send(); true }
         root.addView(btn("भेजें") { send() })
+    }
+
+    private fun ask(t: String) {
+        addLog("आप: " + t)
+        Core.process(this, t) { r ->
+            addLog("शहीना: " + r.say)
+            val extra = Actions.execute(this, r)
+            speaker.say(if (extra != null) r.say + " " + extra else r.say)
+            if (extra != null) addLog("⚠ " + extra)
+        }
     }
 
     private fun addLog(t: String) {
@@ -168,6 +224,12 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refresh()
+        ph.post(tick)
+    }
+
+    override fun onPause() {
+        ph.removeCallbacks(tick)
+        super.onPause()
     }
 
     override fun onDestroy() {
