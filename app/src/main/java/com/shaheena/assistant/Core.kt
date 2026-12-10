@@ -37,8 +37,15 @@ If unsure what he wants, ask one short question with type none."""
                 val k = key(app)
                 r = if (k.isNotEmpty()) gemini(k, text) else local(text)
             } catch (e: Exception) {
+                Diag.log("⚠ " + e.javaClass.simpleName + ": " + (e.message ?: "").take(200))
                 val l = local(text)
-                r = if (l.type != "none") l else Reply("माफ़ करना, अभी इंटरनेट या Gemini key में कुछ गड़बड़ है।", "none", "", "")
+                val m = e.message ?: ""
+                val say = when {
+                    e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.SocketTimeoutException -> "इंटरनेट नहीं मिल रहा।"
+                    m.startsWith("Gemini 4") -> "Gemini की चाबी या सीमा में दिक्कत है।"
+                    else -> "कुछ गड़बड़ हो गई, नीचे लिखा है।"
+                }
+                r = if (l.type != "none") l else Reply(say, "none", "", "")
             }
             synchronized(history) {
                 history.add(Pair("user", text))
@@ -61,8 +68,8 @@ If unsure what he wants, ask one short question with type none."""
             .put("systemInstruction", JSONObject().put("parts", part(SYS)))
             .put("contents", contents)
             .put("generationConfig", JSONObject().put("responseMimeType", "application/json").put("temperature", 0.8))
-        var last: Exception? = null
-        for (m in listOf("gemini-flash-latest", "gemini-2.5-flash")) {
+        var first: Exception? = null
+        for (m in listOf("gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash")) {
             try {
                 val c = URL("https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent").openConnection() as HttpURLConnection
                 c.requestMethod = "POST"
@@ -74,16 +81,16 @@ If unsure what he wants, ask one short question with type none."""
                 c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
                 val code = c.responseCode
                 val s = (if (code in 200..299) c.inputStream else c.errorStream).bufferedReader().readText()
-                if (code !in 200..299) throw Exception("Gemini " + code)
+                if (code !in 200..299) throw Exception("Gemini " + code + " " + s.take(160).replace("\n", " "))
                 val t = JSONObject(s).getJSONArray("candidates").getJSONObject(0)
                     .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
                 val j = JSONObject(t.trim().removePrefix("```json").removeSuffix("```").trim())
                 return Reply(j.optString("say"), j.optString("type", "none"), j.optString("a"), j.optString("b"))
             } catch (e: Exception) {
-                last = e
+                if (first == null) first = e
             }
         }
-        throw last ?: Exception("fail")
+        throw first ?: Exception("fail")
     }
 
     fun local(t0: String): Reply {
