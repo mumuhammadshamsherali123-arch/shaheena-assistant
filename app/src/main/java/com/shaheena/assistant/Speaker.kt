@@ -15,8 +15,15 @@ class Speaker(ctx: Context) : TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         val t = tts ?: return
-        if (status != TextToSpeech.SUCCESS) return
-        if (t.setLanguage(Locale("hi", "IN")) < 0) t.setLanguage(Locale.getDefault())
+        if (status != TextToSpeech.SUCCESS) {
+            Diag.log("⚠ फ़ोन की आवाज़ (TTS) शुरू नहीं हुई")
+            return
+        }
+        val lr = t.setLanguage(Locale("hi", "IN"))
+        if (lr < 0) {
+            Diag.log("⚠ फ़ोन में हिंदी आवाज़ नहीं है। नीचे \"हिंदी आवाज़ डाउनलोड\" दबाएँ")
+            t.setLanguage(Locale.getDefault())
+        }
         try {
             val hv = t.voices?.filter { it.locale.language == "hi" } ?: emptyList()
             val f = hv.firstOrNull { it.name.contains("female", true) || it.name.contains("-hia-") || it.name.contains("-hic-") }
@@ -34,6 +41,7 @@ class Speaker(ctx: Context) : TextToSpeech.OnInitListener {
             override fun onError(utteranceId: String?) { fire() }
         })
         ready = true
+        Diag.log("✔ आवाज़ (TTS) तैयार")
     }
 
     private fun fire() {
@@ -51,7 +59,7 @@ class Speaker(ctx: Context) : TextToSpeech.OnInitListener {
             return
         }
         pending = done
-        t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "u" + System.nanoTime())
+        if (t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "u" + System.nanoTime()) != TextToSpeech.SUCCESS) Diag.log("⚠ बोल नहीं पाई (TTS त्रुटि)")
         val mine = done
         if (mine != null) {
             h.postDelayed({
