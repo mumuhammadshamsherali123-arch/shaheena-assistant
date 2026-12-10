@@ -19,7 +19,15 @@ Reply ONLY with a JSON object: {"say": "<what you speak>", "type": "<action>", "
 Actions (type): none (just talk); open_app (a = app name in English as shown on phone, e.g. WhatsApp, YouTube, Camera, Chrome, Settings); youtube (a = search text); maps (a = place to search); call (a = contact name or phone number); whatsapp (a = contact name or phone number, b = message text to send); sms (a = contact name or number, b = text); settings (a = one of wifi, bluetooth, display, sound, battery, location, apps, accessibility, airplane, data, main); web (a = search text); back; home; click (a = visible text of the button to tap on the current screen).
 If unsure what he wants, ask one short question with type none."""
 
-    fun key(ctx: Context): String = ctx.getSharedPreferences("sh", 0).getString("gkey", "")?.trim() ?: ""
+    fun key(ctx: Context): String {
+        val s = ctx.getSharedPreferences("sh", 0).getString("gkey", "")?.trim() ?: ""
+        if (s.isNotEmpty()) return s
+        return try {
+            ctx.assets.open("k.txt").bufferedReader().readText().trim()
+        } catch (e: Exception) {
+            ""
+        }
+    }
 
     fun process(ctx: Context, text: String, cb: (Reply) -> Unit) {
         val app = ctx.applicationContext
