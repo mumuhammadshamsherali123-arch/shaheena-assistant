@@ -66,7 +66,8 @@ class MainActivity : AppCompatActivity() {
 
         val img = ImageView(this)
         img.setImageResource(R.drawable.shaheena)
-        root.addView(img, LinearLayout.LayoutParams(dp(110), dp(110)).also { it.gravity = Gravity.CENTER_HORIZONTAL })
+        img.scaleType = ImageView.ScaleType.FIT_CENTER
+        root.addView(img, LinearLayout.LayoutParams(dp(170), dp(272)).also { it.gravity = Gravity.CENTER_HORIZONTAL })
         val title = label("शहीना", 28f, "#FFFFFF")
         title.gravity = Gravity.CENTER
         title.setTypeface(null, Typeface.BOLD)
