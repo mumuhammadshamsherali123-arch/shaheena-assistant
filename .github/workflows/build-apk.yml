@@ -22,9 +22,11 @@ jobs:
       - name: Add Gemini key
         env:
           K: ${{ secrets.GEMINI_KEY }}
+          O: ${{ secrets.OPENROUTER_KEY }}
         run: |
           mkdir -p app/src/main/assets
           printf '%s' "$K" > app/src/main/assets/k.txt
+          printf '%s' "$O" > app/src/main/assets/o.txt
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
       - name: Rename APK
